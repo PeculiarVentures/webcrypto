@@ -135,14 +135,14 @@ export class EcCrypto {
       }
       case "raw": {
         assertBufferSource(keyData);
-        const asnKey = new core.asn1.EcPublicKey(toArrayBuffer(keyData));
+        const asnKey = new core.asn1.EcPublicKey(this.toUncompressedPoint(toArrayBuffer(keyData), algorithm.namedCurve));
         return this.importPublicKey(asnKey, algorithm, extractable, keyUsages);
       }
       case "spki": {
         assertBufferSource(keyData);
         const keyInfo = AsnParser.parse(toUint8Array(keyData), core.asn1.PublicKeyInfo);
-        const asnKey = new core.asn1.EcPublicKey(keyInfo.publicKey);
         this.assertKeyParameters(keyInfo.publicKeyAlgorithm.parameters, algorithm.namedCurve);
+        const asnKey = new core.asn1.EcPublicKey(this.toUncompressedPoint(keyInfo.publicKey, algorithm.namedCurve));
         return this.importPublicKey(asnKey, algorithm, extractable, keyUsages);
       }
       case "pkcs8": {
@@ -205,6 +205,26 @@ export class EcCrypto {
     key.usages = keyUsages;
 
     return key;
+  }
+
+  /**
+   * Converts a compressed EC point (0x02/0x03 prefix) to the uncompressed form (0x04 prefix).
+   * WebCrypto exports EC public keys as uncompressed points, and JWK export needs both coordinates.
+   * @param point EC point
+   * @param namedCurve Named curve of the key
+   * @returns Uncompressed EC point, or the point unchanged if it is not compressed
+   */
+  protected static toUncompressedPoint(point: ArrayBuffer, namedCurve: string): ArrayBuffer {
+    const view = new Uint8Array(point);
+    if (view[0] !== 0x02 && view[0] !== 0x03) {
+      return point;
+    }
+
+    try {
+      return toArrayBuffer(crypto.ECDH.convertKey(view, this.getOpenSSLNamedCurve(namedCurve), undefined, undefined, "uncompressed") as Buffer);
+    } catch {
+      throw new core.CryptoError("Cannot decode compressed EC point");
+    }
   }
 
   private static getOpenSSLNamedCurve(curve: string) {
