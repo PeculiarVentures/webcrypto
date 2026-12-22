@@ -67,7 +67,7 @@
     "@peculiar/asn1-schema": "^3.0.0",
     "@peculiar/json-schema": "^3.0.0",
     "@peculiar/webcrypto-test": "^2.0.0",
-    "@types/node": "^25.9.9",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "^5.0.5",
     "oxfmt": "^0.83.0",
     "oxlint": "^1.90.0",
