@@ -1,6 +1,7 @@
 import assert from "node:assert";
 import { Buffer } from "node:buffer";
 import nodeCrypto from "node:crypto";
+import { AsnParser, AsnSerializer } from "@peculiar/asn1-schema";
 import { convert } from "@peculiar/utils";
 import * as core from "webcrypto-core";
 import { describe, it } from "vitest";
@@ -24,6 +25,48 @@ describe("EC", () => {
       ),
       core.CryptoError,
     );
+  });
+
+  describe("Import compressed public key", () => {
+    it.each([
+      ["ECDSA", "P-256", "prime256v1", "raw"],
+      ["ECDSA", "P-256", "prime256v1", "spki"],
+      ["ECDSA", "P-384", "secp384r1", "raw"],
+      ["ECDSA", "P-521", "secp521r1", "spki"],
+      ["ECDSA", "K-256", "secp256k1", "raw"],
+      ["ECDH", "P-256", "prime256v1", "raw"],
+      ["ECDH", "P-384", "secp384r1", "spki"],
+    ] as const)("%s %s from %s", async (name, namedCurve, opensslCurve, format) => {
+      const nodeKey = nodeCrypto.generateKeyPairSync("ec", { namedCurve: opensslCurve }).publicKey;
+      const spki = nodeKey.export({ format: "der", type: "spki" });
+      const jwk = nodeKey.export({ format: "jwk" });
+
+      // Same key with the point in compressed form (0x02/0x03 || x)
+      const keyInfo = AsnParser.parse(spki, core.asn1.PublicKeyInfo);
+      const uncompressed = Buffer.from(keyInfo.publicKey);
+      const size = (uncompressed.length - 1) / 2;
+      const compressed = new Uint8Array(size + 1);
+      compressed[0] = 2 + (uncompressed[uncompressed.length - 1] & 1);
+      compressed.set(uncompressed.subarray(1, size + 1), 1);
+      keyInfo.publicKey = compressed.buffer;
+      const data = format === "raw" ? compressed : AsnSerializer.serialize(keyInfo);
+
+      const key = await crypto.subtle.importKey(format, data, { name, namedCurve }, true, name === "ECDSA" ? ["verify"] : []);
+
+      assert.strictEqual(Buffer.from(await crypto.subtle.exportKey("raw", key)).toString("hex"), uncompressed.toString("hex"));
+      assert.strictEqual(Buffer.from(await crypto.subtle.exportKey("spki", key)).toString("hex"), spki.toString("hex"));
+      const exportedJwk = await crypto.subtle.exportKey("jwk", key);
+      assert.strictEqual(exportedJwk.x, jwk.x);
+      assert.strictEqual(exportedJwk.y, jwk.y);
+    });
+
+    it("rejects a compressed point that is not on the curve", async () => {
+      const point = new Uint8Array(33);
+      point[0] = 2;
+      point[32] = 1; // no point on P-256 has x = 1
+
+      await assert.rejects(crypto.subtle.importKey("raw", point, { name: "ECDSA", namedCurve: "P-256" }, true, ["verify"]), core.CryptoError);
+    });
   });
 
   describe("Extra ECC named curves", () => {
