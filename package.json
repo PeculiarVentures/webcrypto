@@ -73,6 +73,7 @@
     "oxlint": "^1.90.0",
     "tsdown": "^0.23.10",
     "typescript": "^6.0.3",
+    "vite": "^8.4.6",
     "vitest": "^5.0.5",
     "webcrypto-core": "^2.0.0"
   },
