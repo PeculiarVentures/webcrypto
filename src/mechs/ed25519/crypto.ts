@@ -93,11 +93,15 @@ export class Ed25519Crypto {
       }
       case "pkcs8": {
         assertBufferSource(keyData);
-        return new Ed25519PrivateKey(algorithm, extractable, keyUsages, pem.encode("PRIVATE KEY", keyData));
+        const privatePem = pem.encode("PRIVATE KEY", keyData);
+        this.assertKeyType(() => crypto.createPrivateKey(privatePem), algorithm);
+        return new Ed25519PrivateKey(algorithm, extractable, keyUsages, privatePem);
       }
       case "spki": {
         assertBufferSource(keyData);
-        return new Ed25519PublicKey(algorithm, extractable, keyUsages, pem.encode("PUBLIC KEY", keyData));
+        const publicPem = pem.encode("PUBLIC KEY", keyData);
+        this.assertKeyType(() => crypto.createPublicKey(publicPem), algorithm);
+        return new Ed25519PublicKey(algorithm, extractable, keyUsages, publicPem);
       }
       case "raw": {
         assertBufferSource(keyData);
@@ -118,6 +122,19 @@ export class Ed25519Crypto {
       }
       default:
         return Promise.reject(new core.OperationError("format: Must be 'jwk', 'raw', pkcs8' or 'spki'"));
+    }
+  }
+
+  private static assertKeyType(readKey: () => crypto.KeyObject, algorithm: Algorithm) {
+    let keyType: string | undefined;
+    try {
+      keyType = readKey().asymmetricKeyType;
+    } catch {
+      throw new core.CryptoError("Cannot read key info");
+    }
+
+    if (keyType !== algorithm.name.toLowerCase()) {
+      throw new core.CryptoError(`Key info algorithm doesn't match to ${algorithm.name}`);
     }
   }
 }

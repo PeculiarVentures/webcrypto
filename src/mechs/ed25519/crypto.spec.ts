@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import nodeCrypto from "node:crypto";
+import * as core from "webcrypto-core";
 import { describe, expect, it } from "vitest";
 import { Crypto } from "../../crypto";
 
@@ -29,6 +30,27 @@ describe.each([
     const publicKey = await crypto.subtle.importKey("spki", new Uint8Array(spki), { name }, true, publicUsages);
     expect(Buffer.from(await crypto.subtle.exportKey("pkcs8", privateKey))).toEqual(pkcs8);
     expect(Buffer.from(await crypto.subtle.exportKey("spki", publicKey))).toEqual(spki);
+  });
+
+  it.each([
+    ["RSA", () => nodeCrypto.generateKeyPairSync("rsa", { modulusLength: 2048 })],
+    ["EC", () => nodeCrypto.generateKeyPairSync("ec", { namedCurve: "P-256" })],
+    ["Ed448", () => nodeCrypto.generateKeyPairSync("ed448")],
+    name === "Ed25519" ? ["X25519", () => nodeCrypto.generateKeyPairSync("x25519")] : ["Ed25519", () => nodeCrypto.generateKeyPairSync("ed25519")],
+  ] as const)("rejects %s keys in pkcs8 and spki", async (_type, generate) => {
+    const node = generate();
+    const pkcs8 = node.privateKey.export({ format: "der", type: "pkcs8" });
+    const spki = node.publicKey.export({ format: "der", type: "spki" });
+
+    await expect(crypto.subtle.importKey("pkcs8", pkcs8, { name }, true, privateUsages)).rejects.toThrow(core.CryptoError);
+    await expect(crypto.subtle.importKey("spki", spki, { name }, true, publicUsages)).rejects.toThrow(core.CryptoError);
+  });
+
+  it("rejects malformed pkcs8 and spki", async () => {
+    const data = new Uint8Array([1, 2, 3, 4, 5]);
+
+    await expect(crypto.subtle.importKey("pkcs8", data, { name }, true, privateUsages)).rejects.toThrow(core.CryptoError);
+    await expect(crypto.subtle.importKey("spki", data, { name }, true, publicUsages)).rejects.toThrow(core.CryptoError);
   });
 
   it("exports an imported private JWK as pkcs8", async () => {
